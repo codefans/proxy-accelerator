@@ -91,7 +91,7 @@ public_v4() {
   fi
   S_PUB4="${ip:-无}"; S_ISP="${org:-?}"
   # 住宅 vs 机房的粗判
-  if [[ -n "${org:-}" ]] && grep -qiE 'PLDT|Globe|Converge|Smart|Sky|DITO|Eastern' <<<"$org"; then
+  if [[ -n "${org:-}" ]] && grep -qiE 'PLDT|Philippine Long Distance|Globe|Converge|Smart|Sky|DITO|Eastern' <<<"$org"; then
     say "判断:     住宅/本地 ISP（符合预期）"
   elif [[ -n "${org:-}" ]]; then
     say "判断:     ISP 名称不像菲律宾住宅宽带，确认一下是否校园网/企业线路: $org"
@@ -178,6 +178,8 @@ run_speedtest() {   # $1=label  $2=server-id(可空)
   local label="$1" sid="${2:-}" out dl ul ping srv
   if [[ "$SPEEDTEST" == "speedtest-cli" ]]; then
     out="$(timeout 180 speedtest-cli --secure ${sid:+--server "$sid"} 2>/dev/null || true)"
+    # 有的线路上 --secure 会测出 0.00（PLDT 实测），去掉再试一次
+    grep -qE 'Download: 0*[1-9]' <<<"$out" || out="$(timeout 180 speedtest-cli ${sid:+--server "$sid"} 2>/dev/null || true)"
     dl="$(grep -oE 'Download: [0-9.]+ Mbit/s' <<<"$out" | grep -oE '[0-9.]+')"
     ul="$(grep -oE 'Upload: [0-9.]+ Mbit/s'   <<<"$out" | grep -oE '[0-9.]+')"
     ping="$(grep -oE 'Hosted by .*' <<<"$out" | grep -oE '[0-9.]+ ms')"
@@ -191,11 +193,11 @@ run_speedtest() {   # $1=label  $2=server-id(可空)
       srv="$(jq -r '.server.name + " / " + .server.location' <<<"$out")"
     fi
   fi
-  if [[ -n "${dl:-}" ]]; then
-    say "$label: 下行 ${dl} Mbps  上行 ${ul} Mbps  延迟 ${ping:-?}  服务器: ${srv:-?}"
+  if [[ -n "${dl:-}" ]] && awk -v d="$dl" 'BEGIN{exit !(d>0)}'; then
+    say "$label: 下行 ${dl} Mbps  上行 ${ul} Mbps  延迟 ${ping:-?}  服务器: ${srv:-?}" >&2
     printf '%s' "↓${dl}/↑${ul}"
   else
-    say "$label: 测速失败（服务器不可用或超时）"
+    say "$label: 测速失败（服务器不可用或超时）" >&2
     printf '%s' "失败"
   fi
 }
