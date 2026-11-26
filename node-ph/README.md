@@ -41,4 +41,21 @@ pa nodes add-v6 ph.example.com
 - **限制**：走这条线的流量不经中转，**不计入用户配额**，月配额只管中转流量；宿舍出口总限速（tc）仍然生效
 - 验证：国内用户用手机流量在 Clash 里手动选 `PH-直连 IPv6 hy2`。不通先查宿舍路由器有没有放 IPv6 入站（很多光猫/路由器默认拦），`journalctl -t pa-v6 -f` 看同步与 DDNS
 
+## Cloudflare Tunnel 线路（零成本验证用，`cf-tunnel/`）
+
+没有中转 VPS 时，用它先验证宿舍出口的效果：本机跑 sing-box（VLESS over WebSocket，只听 127.0.0.1），cloudflared 主动外连 Cloudflare，用户连 `https://<域名>:443`。不依赖 `install.sh`、WireGuard 和中转，可以单独装。
+
+```bash
+sudo bash cf-tunnel/install-cf.sh                          # 临时隧道：随机 *.trycloudflare.com，重启就变，不需要 Cloudflare 账号
+sudo cloudflared tunnel login                              # 固定域名第一步：浏览器里授权域名（只做一次）
+sudo CF_HOST=ph.example.com bash cf-tunnel/install-cf.sh   # 固定域名第二步：建隧道、加 CNAME、起服务
+sudo bash cf-tunnel/test-cf.sh                             # 自测：出口 IP、吞吐、内网拦截
+```
+
+- 客户端配置在 `/etc/proxy-accelerator/cf/clash-cf.yaml`，安装结束时也会打印手机用的 `vless://` 链接
+- sing-box 路由先解析域名再拒绝内网地址，外部用户不能借它访问宿舍局域网和本机；另封 25 端口和 BT
+- **限制**：只有 TCP 上的 WebSocket，没有 Hysteria2 / Reality；单用户、静态配置，不接订阅服务，没有流量统计和限速；大流量代理不符合 Cloudflare 免费套餐的预期用途，可能被限速
+- 实测（2026-11-26，PLDT 有线，自测绕 Cloudflare 一圈）：下行约 100–150 Mbps，上行约 30–90 Mbps，波动较大；国内到 Cloudflare 这一段要让国内用户实测
+- WSL 里跑时要保证发行版不被自动关停（登录时起一个 `wsl -d <发行版> --exec /bin/sleep infinity`），否则没有会话时 WSL 会停，隧道跟着断
+
 验证（在中转上）：`curl --interface wg0 -4 -s https://ip.sb` 显示本机的菲律宾 IP。
