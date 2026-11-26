@@ -27,6 +27,10 @@ echo "线路:         $CF_HOST"
 echo "直连出口:     $(curl -4 -sS --max-time 10 https://api.ipify.org || echo 失败)"
 echo "经隧道出口:   $(curl "${px[@]}" https://api.ipify.org || echo 失败)"
 echo "隧道入口机房: $(curl -4 -sS --max-time 10 "https://$CF_HOST/cdn-cgi/trace" | grep -E '^colo=' || echo '?')"
+# 入口基线：不经隧道，直接从同一个 Cloudflare 入口 IP 下载。它慢说明慢在"本机 → 该入口"这一段，
+# 与隧道和本节点无关（PLDT 到免费套餐入口实测只有 2–5 Mbps）；此时下面的吞吐数字没有参考价值。
+entry_ip="$(getent ahostsv4 "$CF_HOST" | awk '{print $1; exit}')"
+echo "入口基线:     $(curl -4 -sS --max-time 20 -o /dev/null --resolve "speed.cloudflare.com:443:$entry_ip" -w '%{speed_download}' 'https://speed.cloudflare.com/__down?bytes=20000000' 2>/dev/null | mbps)（不经隧道，本机直连入口 $entry_ip）"
 echo "下行:         $(curl "${px[@]}" -o /dev/null -w '%{speed_download}' 'https://speed.cloudflare.com/__down?bytes=50000000' | mbps)"
 head -c 10000000 /dev/urandom > "$tmp/up.bin"
 echo "上行:         $(curl "${px[@]}" -o /dev/null -X POST --data-binary @"$tmp/up.bin" -w '%{speed_upload}' https://speed.cloudflare.com/__up | mbps)"

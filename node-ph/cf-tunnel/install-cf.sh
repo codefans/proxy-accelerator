@@ -79,10 +79,10 @@ UNIT
 echo "==> 隧道"
 if [[ -n "$CF_HOST" ]]; then
   [[ -f /root/.cloudflared/cert.pem ]] || { echo "!! 还没授权。先执行: sudo cloudflared tunnel login，在浏览器里选中 $CF_HOST 所在的域名，再重跑本脚本" >&2; exit 1; }
-  tid="$(cloudflared tunnel list -o json 2>/dev/null | jq -r --arg n "$TUNNEL_NAME" '.[] | select(.name==$n) | .id' | head -1)"
+  tid="$(cloudflared tunnel list -o json 2>/dev/null | jq -r --arg n "$TUNNEL_NAME" '(. // [])[] | select(.name==$n) | .id' | head -1)"
   if [[ -z "$tid" ]]; then
     cloudflared tunnel create "$TUNNEL_NAME"
-    tid="$(cloudflared tunnel list -o json | jq -r --arg n "$TUNNEL_NAME" '.[] | select(.name==$n) | .id' | head -1)"
+    tid="$(cloudflared tunnel list -o json | jq -r --arg n "$TUNNEL_NAME" '(. // [])[] | select(.name==$n) | .id' | head -1)"
   fi
   [[ -f "/root/.cloudflared/$tid.json" ]] || { echo "!! 找不到隧道凭据 /root/.cloudflared/$tid.json（隧道是在别的机器上建的？换个 CF_TUNNEL_NAME 重跑）" >&2; exit 1; }
   cat > "$PA_DIR/cloudflared.yml" <<YML
