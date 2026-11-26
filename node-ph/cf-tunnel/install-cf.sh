@@ -128,7 +128,24 @@ fi
 sed -i '/^CF_HOST=/d' "$PA_DIR/cf.env"; echo "CF_HOST=$host" >> "$PA_DIR/cf.env"
 
 cat > "$PA_DIR/clash-cf.yaml" <<YML
-# Clash Verge / mihomo：把下面这段并入 proxies，再在策略组里选 PH-CF
+# proxy-accelerator · Cloudflare Tunnel 线路 · 完整配置，Clash Verge / mihomo 直接导入即可
+# 通用设置、DNS、规则与订阅服务的模板（subscribe/templates/clash.yaml.j2）保持一致
+mixed-port: 7890
+allow-lan: false
+mode: rule
+log-level: warning
+unified-delay: true
+tcp-concurrent: true
+
+dns:
+  enable: true
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter: ["*.lan", "localhost.ptlogin2.qq.com", "+.msftconnecttest.com", "+.msftncsi.com"]
+  nameserver: ["223.5.5.5", "119.29.29.29"]
+  fallback: ["https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"]
+  fallback-filter: { geoip: true, geoip-code: CN, ipcidr: ["240.0.0.0/4"] }
+
 proxies:
   - name: PH-CF
     type: vless
@@ -144,6 +161,18 @@ proxies:
       path: $CF_WS_PATH
       headers:
         Host: $host
+
+proxy-groups:
+  - name: "🚀 节点选择"
+    type: select
+    proxies: [PH-CF, DIRECT]
+
+rules:
+  - GEOSITE,private,DIRECT
+  - GEOIP,private,DIRECT,no-resolve
+  - GEOSITE,cn,DIRECT
+  - GEOIP,cn,DIRECT,no-resolve
+  - MATCH,🚀 节点选择
 YML
 chmod 600 "$PA_DIR/clash-cf.yaml"
 echo

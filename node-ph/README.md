@@ -52,7 +52,7 @@ sudo CF_HOST=ph.example.com bash cf-tunnel/install-cf.sh   # 固定域名第二�
 sudo bash cf-tunnel/test-cf.sh                             # 自测：出口 IP、吞吐、内网拦截
 ```
 
-- 客户端配置在 `/etc/proxy-accelerator/cf/clash-cf.yaml`，安装结束时也会打印手机用的 `vless://` 链接
+- 客户端配置在 `/etc/proxy-accelerator/cf/clash-cf.yaml`，是带策略组和分流规则的完整配置，Clash Verge 直接导入即可；安装结束时也会打印手机用的 `vless://` 链接
 - sing-box 路由先解析域名再拒绝内网地址，外部用户不能借它访问宿舍局域网和本机；另封 25 端口和 BT
 - **限制**：只有 TCP 上的 WebSocket，没有 Hysteria2 / Reality；单用户、静态配置，不接订阅服务，没有流量统计和限速；大流量代理不符合 Cloudflare 免费套餐的预期用途，可能被限速
 - 实测（2026-11-26，PLDT 有线，自测绕 Cloudflare 一圈）：临时隧道（入口 HKG）下行约 100–150 Mbps，上行约 30–90 Mbps；固定域名（免费套餐入口，PLDT 被绕到 SIN）下行只有 2–10 Mbps，但不经隧道直连同一入口也是这个速度，慢在"宿舍本机 → 免费套餐入口"这一段，与隧道和节点无关。**在宿舍本机测固定域名没有参考价值**，`test-cf.sh` 会打印入口基线帮助区分；国内到 Cloudflare 这一段必须让国内用户实测
