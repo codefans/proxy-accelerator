@@ -20,7 +20,8 @@ jq -n --arg host "$CF_HOST" --arg uuid "$CF_UUID" --arg path "$CF_WS_PATH" --arg
                  transport: { type: "ws", path: $path, headers: { Host: $host } } } ]
 }' > "$tmp/client.json"
 sing-box run -c "$tmp/client.json" & pid=$!
-sleep 2
+# 等客户端端口就绪（磁盘慢时 2 秒不够，第一项会误报失败）
+for _ in $(seq 1 50); do (exec 3<>"/dev/tcp/127.0.0.1/$SOCKS") 2>/dev/null && break; sleep 0.2; done
 px=(--socks5-hostname "127.0.0.1:$SOCKS" -sS --max-time 60)
 mbps() { awk '{printf "%.1f Mbps\n", $1*8/1e6}'; }
 echo "线路:         $CF_HOST"
