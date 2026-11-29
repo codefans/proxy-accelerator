@@ -50,10 +50,13 @@ sudo bash cf-tunnel/install-cf.sh                          # 临时隧道：随�
 sudo cloudflared tunnel login                              # 固定域名第一步：浏览器里授权域名（只做一次）
 sudo CF_HOST=ph.example.com bash cf-tunnel/install-cf.sh   # 固定域名第二步：建隧道、加 CNAME、起服务
 sudo bash cf-tunnel/test-cf.sh                             # 自测：出口 IP、吞吐、内网拦截
+sudo CF_HOST=ph.example.com CF_PREFER_IPS="104.16.1.1 104.18.1.1 162.159.1.1" bash cf-tunnel/install-cf.sh   # 可选：优选 IP
 ```
 
 - 客户端配置在 `/etc/proxy-accelerator/cf/clash-cf.yaml`，是带策略组和分流规则的完整配置，Clash Verge 直接导入即可；安装结束时也会打印手机用的 `vless://` 链接
 - 订阅链接：把 `clash-cf.yaml` 放进 `<随机 token>/ph-cf.yaml`，连同一个设置 `Content-Type: text/yaml` 与 `Profile-Update-Interval` 的 `_headers` 打成 zip，在 Cloudflare 控制台 Workers & Pages → Create → Upload your static files 上传成一个纯静态 Worker，再在它的 Domains 页绑定 `sub.<域名>`（workers.dev 国内不通）。链接形如 `https://sub.<域名>/<token>/ph-cf.yaml`，其余路径都是 404；配置变了要重新上传（New deployment）
+- 优选 IP（`CF_PREFER_IPS`）：每个 IP 多生成一个节点，只把连接地址换成该 Cloudflare 入口 IP，SNI / Host / 凭据不变；配置里加 `♻️ 自动选优`（url-test）并设为默认，由客户端自己挑当地最快的入口。IP 节点不需要解析节点域名，顺带排除客户端 DNS 问题。候选 IP 先用 `curl --resolve <域名>:443:<IP>` 确认能完成 WebSocket 握手（104.16–104.19.x、162.159.x 实测可用，172.64.1.1 不可用）
+- 国内可达性（2026-11-29，92 个国内拨测节点，HTTPS）：成功约 85%，域名解析无污染；失败集中在新疆、福建福州和各地联通，与同组 IP 上的其他域名失败率相同，属于国内到 Cloudflare 免费入口的普遍波动，不是域名被封
 - sing-box 路由先解析域名再拒绝内网地址，外部用户不能借它访问宿舍局域网和本机；另封 25 端口和 BT
 - **限制**：只有 TCP 上的 WebSocket，没有 Hysteria2 / Reality；单用户、静态配置，不接订阅服务，没有流量统计和限速；大流量代理不符合 Cloudflare 免费套餐的预期用途，可能被限速
 - 实测（2026-11-26，PLDT 有线，自测绕 Cloudflare 一圈）：临时隧道（入口 HKG）下行约 100–150 Mbps，上行约 30–90 Mbps；固定域名（免费套餐入口，PLDT 被绕到 SIN）下行只有 2–10 Mbps，但不经隧道直连同一入口也是这个速度，慢在"宿舍本机 → 免费套餐入口"这一段，与隧道和节点无关。**在宿舍本机测固定域名没有参考价值**，`test-cf.sh` 会打印入口基线帮助区分；国内到 Cloudflare 这一段必须让国内用户实测

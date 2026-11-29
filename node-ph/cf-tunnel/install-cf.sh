@@ -7,6 +7,8 @@
 # 用法：
 #   sudo bash install-cf.sh                         临时隧道：随机 *.trycloudflare.com 域名，重启就变，不需要 Cloudflare 账号
 #   sudo CF_HOST=ph.example.com bash install-cf.sh  固定域名：先执行一次 sudo cloudflared tunnel login 并在浏览器里授权该域名
+#   CF_PREFER_IPS="104.18.1.1 162.159.1.1"        可选，优选 IP：为每个 IP 多生成一个节点（直连该 Cloudflare 入口，SNI 和 Host 仍是域名），
+#                                                 并加一个自动测速选优的策略组；会记住，重跑不传则沿用，传空串清除
 # 装完用 sudo bash test-cf.sh 自测；客户端配置在 /etc/proxy-accelerator/cf/clash-cf.yaml
 set -euo pipefail
 [[ $EUID -eq 0 ]] || { echo "请以 root 运行" >&2; exit 1; }
@@ -40,9 +42,15 @@ if [[ ! -f "$PA_DIR/cf.env" ]]; then
 fi
 # cf.env 里记着上次的域名，source 后恢复成本次传入的值（空 = 临时隧道）
 req_host="$CF_HOST"
+req_ips="${CF_PREFER_IPS-__unset__}"
 # shellcheck disable=SC1091
 source "$PA_DIR/cf.env"
 CF_HOST="$req_host"
+[[ "$req_ips" != "__unset__" ]] && CF_PREFER_IPS="$req_ips"
+CF_PREFER_IPS="${CF_PREFER_IPS:-}"
+for ip in $CF_PREFER_IPS; do
+  [[ "$ip" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || { echo "CF_PREFER_IPS 里有不合法的 IPv4: $ip" >&2; exit 1; }
+done
 
 echo "==> sing-box 配置"
 # 路由：先解析域名，再拒绝内网地址（否则外部用户能借它进宿舍局域网和本机），封 25 端口和 BT
@@ -125,7 +133,50 @@ if [[ -z "$host" ]]; then
   done
   [[ -n "$host" ]] || { echo "!! 没拿到临时域名，看 journalctl -u pa-cf-tunnel" >&2; exit 1; }
 fi
-sed -i '/^CF_HOST=/d' "$PA_DIR/cf.env"; echo "CF_HOST=$host" >> "$PA_DIR/cf.env"
+sed -i '/^CF_HOST=/d; /^CF_PREFER_IPS=/d' "$PA_DIR/cf.env"
+printf 'CF_HOST=%s
+CF_PREFER_IPS="%s"
+' "$host" "$CF_PREFER_IPS" >> "$PA_DIR/cf.env"
+
+# 节点列表：域名节点 + 每个优选 IP 一个节点（只换连接地址，SNI / Host / 凭据都不变）
+node() {   # $1=节点名  $2=连接地址
+  cat <<NODE
+  - name: "$1"
+    type: vless
+    server: $2
+    port: 443
+    uuid: $CF_UUID
+    udp: true
+    tls: true
+    servername: $host
+    client-fingerprint: chrome
+    network: ws
+    ws-opts:
+      path: $CF_WS_PATH
+      headers:
+        Host: $host
+NODE
+}
+nodes="$(node PH-CF "$host")"; names='"PH-CF"'; n=0
+for ip in $CF_PREFER_IPS; do
+  n=$((n + 1)); nodes+=$'
+'"$(node "PH-CF-优选$n" "$ip")"; names+=", \"PH-CF-优选$n\""
+done
+if (( n > 0 )); then
+  groups="  - name: \"🚀 节点选择\"
+    type: select
+    proxies: [\"♻️ 自动选优\", $names, DIRECT]
+  - name: \"♻️ 自动选优\"
+    type: url-test
+    url: https://www.gstatic.com/generate_204
+    interval: 300
+    tolerance: 100
+    proxies: [$names]"
+else
+  groups="  - name: \"🚀 节点选择\"
+    type: select
+    proxies: [$names, DIRECT]"
+fi
 
 cat > "$PA_DIR/clash-cf.yaml" <<YML
 # proxy-accelerator · Cloudflare Tunnel 线路 · 完整配置，Clash Verge / mihomo 直接导入即可
@@ -149,25 +200,10 @@ dns:
   fallback-filter: { geoip: true, geoip-code: CN, ipcidr: ["240.0.0.0/4"] }
 
 proxies:
-  - name: PH-CF
-    type: vless
-    server: $host
-    port: 443
-    uuid: $CF_UUID
-    udp: true
-    tls: true
-    servername: $host
-    client-fingerprint: chrome
-    network: ws
-    ws-opts:
-      path: $CF_WS_PATH
-      headers:
-        Host: $host
+$nodes
 
 proxy-groups:
-  - name: "🚀 节点选择"
-    type: select
-    proxies: [PH-CF, DIRECT]
+$groups
 
 rules:
   - GEOSITE,private,DIRECT
