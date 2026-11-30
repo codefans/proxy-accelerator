@@ -56,6 +56,7 @@ sudo CF_HOST=ph.example.com CF_PREFER_IPS="104.16.1.1 104.18.1.1 162.159.1.1" ba
 - 客户端配置在 `/etc/proxy-accelerator/cf/clash-cf.yaml`，是带策略组和分流规则的完整配置，Clash Verge 直接导入即可；安装结束时也会打印手机用的 `vless://` 链接
 - 订阅链接：把 `clash-cf.yaml` 放进 `<随机 token>/ph-cf.yaml`，连同一个设置 `Content-Type: text/yaml` 与 `Profile-Update-Interval` 的 `_headers` 打成 zip，在 Cloudflare 控制台 Workers & Pages → Create → Upload your static files 上传成一个纯静态 Worker，再在它的 Domains 页绑定 `sub.<域名>`（workers.dev 国内不通）。链接形如 `https://sub.<域名>/<token>/ph-cf.yaml`，其余路径都是 404；配置变了要重新上传（New deployment）
 - 优选 IP（`CF_PREFER_IPS`）：每个 IP 多生成一个节点，只把连接地址换成该 Cloudflare 入口 IP，SNI / Host / 凭据不变；配置里加 `♻️ 自动选优`（url-test）并设为默认，由客户端自己挑当地最快的入口。IP 节点不需要解析节点域名，顺带排除客户端 DNS 问题。候选 IP 先用 `curl --resolve <域名>:443:<IP>` 确认能完成 WebSocket 握手（104.16–104.19.x、162.159.x 实测可用，172.64.1.1 不可用）
+- 降延迟（2026-11-30）：节点日志显示国内客户端经 Cloudflare 到本机往返一次中位约 400 ms、P90 约 1.2 s，而本机解析加拨号只要几十毫秒，慢在路上不在本机。因此服务端开 `multiplex`、WS `max_early_data`，客户端节点带 `smux`（h2mux）和早期数据，新请求复用已有连接，少走 TCP+TLS+WS 三次握手；本机无 IPv6 时 `resolve` 只取 A 记录。菲律宾本地实测访问新站点中位耗时 800 ms → 500 ms，旧配置的客户端仍可连接。排障时用 `CF_LOG_LEVEL=info` 重跑安装脚本可记录每条连接的来源 IP 与耗时
 - 国内可达性（2026-11-29，92 个国内拨测节点，HTTPS）：成功约 85%，域名解析无污染；失败集中在新疆、福建福州和各地联通，与同组 IP 上的其他域名失败率相同，属于国内到 Cloudflare 免费入口的普遍波动，不是域名被封
 - sing-box 路由先解析域名再拒绝内网地址，外部用户不能借它访问宿舍局域网和本机；另封 25 端口和 BT
 - **限制**：只有 TCP 上的 WebSocket，没有 Hysteria2 / Reality；单用户、静态配置，不接订阅服务，没有流量统计和限速；大流量代理不符合 Cloudflare 免费套餐的预期用途，可能被限速

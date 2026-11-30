@@ -9,6 +9,7 @@
 #   sudo CF_HOST=ph.example.com bash install-cf.sh  固定域名：先执行一次 sudo cloudflared tunnel login 并在浏览器里授权该域名
 #   CF_PREFER_IPS="104.18.1.1 162.159.1.1"        可选，优选 IP：为每个 IP 多生成一个节点（直连该 Cloudflare 入口，SNI 和 Host 仍是域名），
 #                                                 并加一个自动测速选优的策略组；会记住，重跑不传则沿用，传空串清除
+#   CF_LOG_LEVEL=info                               可选，排障时让 sing-box 记录每条连接（来源 IP、目标、耗时）；默认 warn，不会记住
 # 装完用 sudo bash test-cf.sh 自测；客户端配置在 /etc/proxy-accelerator/cf/clash-cf.yaml
 set -euo pipefail
 [[ $EUID -eq 0 ]] || { echo "请以 root 运行" >&2; exit 1; }
@@ -54,15 +55,20 @@ done
 
 echo "==> sing-box 配置"
 # 路由：先解析域名，再拒绝内网地址（否则外部用户能借它进宿舍局域网和本机），封 25 端口和 BT
-jq -n --arg uuid "$CF_UUID" --arg path "$CF_WS_PATH" --argjson port "$PORT" '{
-  log: { level: "warn", timestamp: true },
+# 本机没有全局 IPv6（如 WSL NAT 模式）时只解析 A 记录，免得白白尝试拨 IPv6
+if ip -6 addr show scope global 2>/dev/null | grep -q inet6; then strategy=prefer_ipv4; else strategy=ipv4_only; fi
+jq -n --arg uuid "$CF_UUID" --arg path "$CF_WS_PATH" --argjson port "$PORT" --arg strategy "$strategy" --arg level "${CF_LOG_LEVEL:-warn}" '{
+  log: { level: $level, timestamp: true },
   dns: { servers: [ { type: "local", tag: "dns-local" } ] },
   inbounds: [ { type: "vless", tag: "vless-ws", listen: "127.0.0.1", listen_port: $port,
                 users: [ { name: "cf", uuid: $uuid } ],
-                transport: { type: "ws", path: $path } } ],
+                # 多路复用：新请求复用已建立的 WebSocket，省掉 TCP+TLS+WS 三次握手（经 Cloudflare 往返一次约 400 ms）
+                multiplex: { enabled: true },
+                # 早期数据：首个请求随 WebSocket 握手一起到达，每条新连接再省一次往返；不带早期数据的客户端照常可用
+                transport: { type: "ws", path: $path, max_early_data: 2560, early_data_header_name: "Sec-WebSocket-Protocol" } } ],
   outbounds: [ { type: "direct", tag: "direct", domain_resolver: "dns-local" } ],
   route: {
-    rules: [ { action: "sniff" }, { action: "resolve" },
+    rules: [ { action: "sniff" }, { action: "resolve", strategy: $strategy },
              { ip_is_private: true, action: "reject" },
              { port: 25, action: "reject" },
              { protocol: "bittorrent", action: "reject" } ],
@@ -155,6 +161,13 @@ node() {   # $1=节点名  $2=连接地址
       path: $CF_WS_PATH
       headers:
         Host: $host
+      max-early-data: 2560
+      early-data-header-name: Sec-WebSocket-Protocol
+    smux:
+      enabled: true
+      protocol: h2mux
+      max-connections: 4
+      min-streams: 4
 NODE
 }
 nodes="$(node PH-CF "$host")"; names='"PH-CF"'; n=0
